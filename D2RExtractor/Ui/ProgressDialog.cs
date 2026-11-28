@@ -212,7 +212,7 @@ internal static unsafe class ProgressDialog
     private static (string Text, double? Fraction) Describe(SyncProgress p) => p.Phase switch
     {
         SyncPhase.Enumerating =>
-            ("Reading the game's files. This can take a few minutes the first time on a Battle.net install.", null),
+            ("Reading the game's files…", null),
 
         SyncPhase.Comparing or SyncPhase.Verifying =>
             ($"{(p.Phase == SyncPhase.Verifying ? "Checking" : "Comparing")} files: {p.FilesProcessed:N0} of {p.TotalFiles:N0}",

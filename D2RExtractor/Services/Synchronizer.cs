@@ -8,7 +8,7 @@ namespace D2RExtractor.Services;
 /// <summary>Which stage a progress report describes. Only <see cref="Writing"/> and <see cref="Removing"/> have a ratio worth showing for bytes.</summary>
 public enum SyncPhase
 {
-    /// <summary>Opening the storage and listing its files. Minutes on a Battle.net install.</summary>
+    /// <summary>Opening the storage and listing its files.</summary>
     Enumerating,
 
     /// <summary>Diffing the archives against what is already stored. Writes nothing.</summary>
@@ -87,7 +87,8 @@ public sealed class Synchronizer
         bool readOnlyStore,
         IProgress<SyncProgress>? progress,
         Action<string>? log,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyCollection<string>? installSpecific = null)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -104,6 +105,15 @@ public sealed class Synchronizer
             : [.. BasePrefixes, .. LocalePrefixes(language)];
 
         List<Planned> files = Enumerate(backend, prefixes, language, progress, log, ct);
+
+        // Install-specific files never enter the store. Dropping them here is enough: a copy left
+        // from an earlier run is then an orphan, and is removed like any file the archives lost.
+        if (installSpecific is { Count: > 0 })
+        {
+            var excluded = new HashSet<string>(installSpecific.Select(p => @"base\" + p), StringComparer.OrdinalIgnoreCase);
+            int dropped = files.RemoveAll(f => excluded.Contains(f.RelPath));
+            if (dropped > 0) log?.Invoke($"Keeping {dropped} install-specific file(s) out of the store.");
+        }
 
         // ---- What the store holds now ---------------------------------------
         progress?.Report(new SyncProgress(SyncPhase.Comparing, TotalFiles: files.Count));
@@ -257,7 +267,7 @@ public sealed class Synchronizer
         Action<string>? log,
         CancellationToken ct)
     {
-        log?.Invoke("Opening file index — this can take a couple of minutes on a Battle.net install…");
+        log?.Invoke("Opening file index…");
         progress?.Report(new SyncProgress(SyncPhase.Enumerating));
 
         Action<string>? onScan = progress is null ? null
@@ -484,7 +494,7 @@ public sealed class Synchronizer
     /// <summary>True for the Steam static-container format, which needs no CascLib.</summary>
     public static bool IsSteamLayout(string folder) => SteamStaticStorage.IsSteamStaticStorage(folder);
 
-    private static IExtractionBackend CreateBackend(string installPath, Action<string>? log)
+    internal static IExtractionBackend CreateBackend(string installPath, Action<string>? log)
     {
         if (IsSteamLayout(installPath))
         {

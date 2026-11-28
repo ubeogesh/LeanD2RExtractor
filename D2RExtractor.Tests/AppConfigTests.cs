@@ -50,6 +50,20 @@ public sealed class AppConfigTests
         Parse("""{ "store": "  " }""").Validate().ShouldNotBeNull();
 
     [Fact]
+    public void TheVersionFileIsInstallSpecificByDefault()
+    {
+        Parse("{}").NormalizedInstallSpecific.ShouldBe([@"data\global\dataversionbuild.txt"]);
+        Parse(AppConfig.Template).NormalizedInstallSpecific.ShouldBe([@"data\global\dataversionbuild.txt"]);
+    }
+
+    [Theory]
+    [InlineData("""{ "installSpecific": ["../x"] }""")]
+    [InlineData("""{ "installSpecific": ["C:\\x"] }""")]
+    [InlineData("""{ "installSpecific": [""] }""")]
+    public void InstallSpecificPathsMustStayInsideTheDestination(string json) =>
+        Parse(json).Validate().ShouldNotBeNull();
+
+    [Fact]
     public void ABlankDestinationIsRejected() =>
         Parse("""{ "destinations": ["."," "] }""").Validate().ShouldNotBeNull();
 }

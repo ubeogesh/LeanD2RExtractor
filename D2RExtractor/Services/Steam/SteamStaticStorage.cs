@@ -65,8 +65,7 @@ internal sealed class SteamStaticStorage : IDisposable
 
     /// <summary>
     /// Opens the storage: parses <c>.build.config</c>, builds the container, and
-    /// walks the full TVFS tree. The tree walk is the slow part (a few seconds),
-    /// replacing CascLib's multi-minute index build.
+    /// walks the full TVFS tree. The tree walk is the slow part (a few seconds).
     /// </summary>
     public static SteamStaticStorage Open(string installPath, Action<string>? log)
     {

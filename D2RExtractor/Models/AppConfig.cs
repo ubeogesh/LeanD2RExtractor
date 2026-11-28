@@ -39,6 +39,19 @@ public sealed class AppConfig
     /// </summary>
     public bool ReadOnlyStore { get; set; }
 
+    /// <summary>
+    /// Files that describe one particular install's build, and so cannot be shared between installs
+    /// (Steam and Battle.net ship different <c>dataversionbuild.txt</c>, and the game warns when it
+    /// does not match). They are kept out of the store and never linked; instead each destination
+    /// that is itself a game install gets a real copy read from its own archive. Paths are relative
+    /// to the destination.
+    /// </summary>
+    public List<string> InstallSpecific { get; set; } = [@"data\global\dataversionbuild.txt"];
+
+    /// <summary><see cref="InstallSpecific"/> with forward slashes and a leading ".\" removed.</summary>
+    public IEnumerable<string> NormalizedInstallSpecific =>
+        InstallSpecific.Select(p => p.Trim().Replace('/', '\\')).Select(p => p.StartsWith(@".\") ? p[2..] : p);
+
     /// <summary>Language codes the game ships locale files for.</summary>
     public static readonly string[] KnownLanguages =
         ["deDE", "enUS", "esES", "esMX", "frFR", "itIT", "jaJP", "koKR", "plPL", "ptBR", "ruRU", "zhCN", "zhTW"];
@@ -61,7 +74,13 @@ public sealed class AppConfig
 
           // Make stored files read-only so a mod tool cannot write through a link into the store.
           // Off for now: tools that overwrite files in place (D2RMM direct mode) need it off.
-          "readOnlyStore": false
+          "readOnlyStore": false,
+
+          // Files that differ between installs (Steam vs Battle.net) and so are not shared. They are
+          // not stored or linked; each destination that is a game install gets its own copy, read from
+          // its own archive. A destination that is not an install (a mods folder) does not get one:
+          // put it there yourself.
+          "installSpecific": ["data\\global\\dataversionbuild.txt"]
         }
         """;
 
@@ -77,6 +96,12 @@ public sealed class AppConfig
 
         if (Destinations.Any(string.IsNullOrWhiteSpace))
             return "\"destinations\" contains an empty path.";
+
+        foreach (string p in NormalizedInstallSpecific)
+        {
+            if (p.Length == 0 || Path.IsPathRooted(p) || p.Split('\\').Contains(".."))
+                return $"\"installSpecific\" must hold paths inside a destination, such as data\\global\\dataversionbuild.txt; got \"{p}\".";
+        }
 
         return null;
     }

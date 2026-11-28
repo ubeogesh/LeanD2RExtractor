@@ -110,21 +110,29 @@ internal static class Program
         }
 
         // ---- Do it ------------------------------------------------------------------
+        string[] installSpecific = [.. config.NormalizedInstallSpecific];
+
         var sync = new Synchronizer();
-        (SyncResult result, LinkResult links) = ProgressDialog.Run(
+        (SyncResult result, LinkResult links, InstallSpecificResult own) = ProgressDialog.Run(
             fresh ? "Unpacking Diablo II: Resurrected" : "Updating the unpacked game files",
             (progress, ct) =>
             {
-                SyncResult synced = sync.Run(source, store, language, config.VerifyContents, config.ReadOnlyStore, progress, LoggingService.Write, ct);
+                SyncResult synced = sync.Run(source, store, language, config.VerifyContents, config.ReadOnlyStore, progress, LoggingService.Write, ct, installSpecific);
                 LinkResult linked = LinkSync.Run(store, language, destinations, progress, LoggingService.Write, ct);
-                return (synced, linked);
+
+                // After linking, which removes any link left from when these files were in the store.
+                InstallSpecificResult ownFiles = InstallSpecificFiles.Run(
+                    destinations, installSpecific,
+                    dest => Synchronizer.ValidateSource(dest) is null ? Synchronizer.CreateBackend(dest, LoggingService.Write) : null,
+                    LoggingService.Write, ct);
+                return (synced, linked, ownFiles);
             });
 
-        Dialogs.Info(Summarise(result, links, createdConfig, configPath));
+        Dialogs.Info(Summarise(result, links, own, createdConfig, configPath));
         return 0;
     }
 
-    private static string Summarise(SyncResult r, LinkResult l, bool createdConfig, string configPath)
+    private static string Summarise(SyncResult r, LinkResult l, InstallSpecificResult own, bool createdConfig, string configPath)
     {
         string text = r.FilesWritten == 0 && r.FilesRemoved == 0
             ? $"The stored game files are up to date ({r.FilesUnchanged:N0} files checked)."
@@ -138,6 +146,14 @@ internal static class Program
         if (l.Overridden > 0)
             text += $"\n{l.Overridden:N0} file(s) in the destinations were left alone because they are not links to the store " +
                     "(mods, or files from an earlier extraction). Delete one and run again to get its link back.";
+
+        if (own.Written > 0)
+            text += $"\n\n{own.Written:N0} install-specific file(s) written from the install's own archive.";
+
+        if (own.Missing.Count > 0)
+            text += "\n\nThese places are not game installs, so they did not get the install-specific files the game " +
+                    "needs (it warns about a version mismatch without them). Copy each one in from its install yourself:\n" +
+                    string.Join("\n", own.Missing.Select(m => $"  {Path.Combine(m.Destination, m.RelPath)}"));
 
         if (createdConfig)
             text += $"\n\nA default settings file was created:\n{configPath}";

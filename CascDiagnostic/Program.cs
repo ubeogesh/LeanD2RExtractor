@@ -53,7 +53,7 @@ Log("");
 
 // --- Phase 2: Full Prefix Discovery ---
 Log("=== PHASE 2: Full Prefix Discovery ===");
-Log("Enumerating ALL files in CASC storage (this takes 2-3 minutes)...");
+Log("Enumerating ALL files in CASC storage...");
 
 var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
