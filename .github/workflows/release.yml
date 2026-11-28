@@ -65,4 +65,5 @@ jobs:
           generate_release_notes: true
           files: |
             dist/LeanD2RExtractor.exe
+            dist/LeanD2RExtractor.ini
             dist/LeanD2RExtractor.exe.sha256

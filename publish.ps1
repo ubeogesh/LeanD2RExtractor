@@ -3,8 +3,8 @@
     Builds Lean D2R Extractor as a single native executable (NativeAOT) with CascLib linked in.
 
 .DESCRIPTION
-    Produces dist\LeanD2RExtractor.exe and a SHA-256 beside it. The exe needs no .NET runtime and
-    no other files: copy it into the game folder and run it.
+    Produces dist\LeanD2RExtractor.exe and a SHA-256 beside it. The exe needs no .NET runtime, and
+    a default LeanD2RExtractor.ini is published beside it, to edit before the first run.
 
     Needs the Visual Studio C++ build tools (MSVC, Windows SDK, CMake) and the CascLib
     submodule:  git submodule update --init external/CascLib
@@ -66,6 +66,9 @@ if (-not (Test-Path $exe)) { throw "Publish finished but $exe was not produced."
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $dest = Join-Path $OutputDirectory 'LeanD2RExtractor.exe'
 Copy-Item $exe $dest -Force
+
+# The default settings, shipped beside the exe so there is something to edit before the first run.
+Copy-Item (Join-Path $root 'D2RExtractor\LeanD2RExtractor.ini') (Join-Path $OutputDirectory 'LeanD2RExtractor.ini') -Force
 
 # The binary is not code-signed, so a checksum beside it is the one thing that lets a cautious
 # person confirm they got the file this build produced.

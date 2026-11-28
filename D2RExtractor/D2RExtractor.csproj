@@ -35,6 +35,11 @@
     <InternalsVisibleTo Include="D2RExtractor.Tests" />
   </ItemGroup>
 
+  <!-- The default settings file: embedded for the app to write out, and published beside the exe. -->
+  <ItemGroup>
+    <EmbeddedResource Include="LeanD2RExtractor.ini" LogicalName="LeanD2RExtractor.ini" />
+  </ItemGroup>
+
   <!--
     CascLib (Battle.net storage) is compiled from the external\CascLib submodule into a static
     library by build-casclib.ps1, and linked straight into the exe: no DLL to ship or extract.

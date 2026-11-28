@@ -1,15 +1,14 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace D2RExtractor.Models;
 
 /// <summary>
-/// The whole configuration: one JSON file, <c>LeanD2RExtractor.json</c>, next to the executable.
+/// The whole configuration: one INI file, <c>LeanD2RExtractor.ini</c>, next to the executable.
 /// Relative paths are resolved against the executable's folder, which is the game folder.
 /// </summary>
 public sealed class AppConfig
 {
-    public const string FileName = "LeanD2RExtractor.json";
+    public const string FileName = "LeanD2RExtractor.ini";
 
     /// <summary>Where the game's files are unpacked to. One real copy, shared by every destination.</summary>
     public string Store { get; set; } = @".\d2r-store";
@@ -56,51 +55,95 @@ public sealed class AppConfig
     public static readonly string[] KnownLanguages =
         ["deDE", "enUS", "esES", "esMX", "frFR", "itIT", "jaJP", "koKR", "plPL", "ptBR", "ruRU", "zhCN", "zhTW"];
 
-    /// <summary>The config as first written: hand-formatted so it can carry comments.</summary>
-    public const string Template = """
+    /// <summary>
+    /// The default config, which is the <c>LeanD2RExtractor.ini</c> shipped beside the exe, embedded so
+    /// the app can write it out when the user has not got one. One file, so the two cannot drift.
+    /// </summary>
+    public static string Template
+    {
+        get
         {
-          // Where the game's files are unpacked to. Relative paths start from this folder.
-          "store": ".\\d2r-store",
-
-          // Locale files to unpack as well, e.g. "itIT" or "deDE". null for none.
-          // Known: deDE enUS esES esMX frFR itIT jaJP koKR plPL ptBR ruRU zhCN zhTW
-          "language": null,
-
-          // Folders that receive links to the stored files. "." is this folder.
-          "destinations": ["."],
-
-          // Also checksum every stored file on each run. Slow (reads tens of GB).
-          "verifyContents": false,
-
-          // Make stored files read-only so a mod tool cannot write through a link into the store.
-          // Off for now: tools that overwrite files in place (D2RMM direct mode) need it off.
-          "readOnlyStore": false,
-
-          // Files that differ between installs (Steam vs Battle.net) and so are not shared. They are
-          // not stored or linked; each destination that is a game install gets its own copy, read from
-          // its own archive. A destination that is not an install (a mods folder) does not get one:
-          // put it there yourself.
-          "installSpecific": ["data\\global\\dataversionbuild.txt"]
+            using Stream stream = typeof(AppConfig).Assembly.GetManifestResourceStream(FileName)
+                                  ?? throw new InvalidOperationException("The default settings file is not embedded.");
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
         }
-        """;
+    }
+
+    /// <summary>
+    /// Reads the INI-style settings: <c>key = value</c> lines, <c>#</c> or <c>;</c> comments, values
+    /// taken literally (so Windows paths need no escaping). <c>Destination</c> and
+    /// <c>Install specific</c> may repeat; a key that is absent keeps its default. Throws
+    /// <see cref="FormatException"/> naming the line when something cannot be understood.
+    /// </summary>
+    public static AppConfig Parse(string text)
+    {
+        var config = new AppConfig();
+        var destinations = new List<string>();
+        var installSpecific = new List<string>();
+        bool sawDestination = false, sawInstallSpecific = false;
+
+        string[] lines = text.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            if (line.Length == 0 || line[0] is '#' or ';')
+                continue;
+
+            int eq = line.IndexOf('=');
+            if (eq <= 0)
+                throw new FormatException($"line {i + 1}: expected \"key = value\", got \"{line}\".");
+
+            string key = line[..eq].Trim();
+            string value = line[(eq + 1)..].Trim();
+            if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
+                value = value[1..^1]; // tolerate quotes someone added out of habit
+
+            switch (NormalizeKey(key))
+            {
+                case "store": config.Store = value; break;
+                case "language": config.Language = value.Length == 0 ? null : value; break;
+                case "destination": sawDestination = true; if (value.Length > 0) destinations.Add(value); break;
+                case "verifycontents": config.VerifyContents = ParseBool(key, value, i + 1); break;
+                case "readonlystore": config.ReadOnlyStore = ParseBool(key, value, i + 1); break;
+                case "installspecific": sawInstallSpecific = true; if (value.Length > 0) installSpecific.Add(value); break;
+                default: throw new FormatException($"line {i + 1}: unknown setting \"{key}\".");
+            }
+        }
+
+        if (sawDestination) config.Destinations = destinations;
+        if (sawInstallSpecific) config.InstallSpecific = installSpecific;
+        return config;
+    }
+
+    /// <summary>"Verify contents", "verify-contents" and "verifyContents" are the same key.</summary>
+    private static string NormalizeKey(string key) =>
+        new string([.. key.Where(c => c is not (' ' or '-' or '_' or '	'))]).ToLowerInvariant();
+
+    private static bool ParseBool(string key, string value, int line) => value.ToLowerInvariant() switch
+    {
+        "true" or "yes" or "on" or "1" => true,
+        "false" or "no" or "off" or "0" or "" => false,
+        _ => throw new FormatException($"line {line}: \"{key}\" must be true or false, got \"{value}\"."),
+    };
 
     /// <summary>Returns a description of what is wrong with the config, or null if it is usable.</summary>
     public string? Validate()
     {
         if (string.IsNullOrWhiteSpace(Store))
-            return "\"store\" must be a folder path.";
+            return "Store must be a folder path.";
 
         if (Language is not null
             && !KnownLanguages.Contains(Language, StringComparer.OrdinalIgnoreCase))
-            return $"\"language\" is \"{Language}\", which is not one of: {string.Join(", ", KnownLanguages)}.";
+            return $"Language is \"{Language}\", which is not one of: {string.Join(", ", KnownLanguages)}.";
 
         if (Destinations.Any(string.IsNullOrWhiteSpace))
-            return "\"destinations\" contains an empty path.";
+            return "Destination must not be empty.";
 
         foreach (string p in NormalizedInstallSpecific)
         {
             if (p.Length == 0 || Path.IsPathRooted(p) || p.Split('\\').Contains(".."))
-                return $"\"installSpecific\" must hold paths inside a destination, such as data\\global\\dataversionbuild.txt; got \"{p}\".";
+                return $"Install specific must hold paths inside a destination, such as data\\global\\dataversionbuild.txt; got \"{p}\".";
         }
 
         return null;
@@ -113,9 +156,6 @@ public sealed class AppConfig
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    ReadCommentHandling = JsonCommentHandling.Skip,
-    AllowTrailingCommas = true,
     WriteIndented = true)]
-[JsonSerializable(typeof(AppConfig))]
 [JsonSerializable(typeof(StoreManifest))]
 internal sealed partial class AppJsonContext : JsonSerializerContext;

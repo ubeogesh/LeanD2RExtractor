@@ -5,7 +5,7 @@
 The project is now **Lean D2R Extractor**, rewritten as a configuration-driven tool. Versioning starts over here. Nothing from the original project (settings, manifests, extracted folders) is read.
 
 - One native exe (NativeAOT, ~3 MB), no .NET runtime and no CascLib.dll: CascLib is compiled from a submodule and linked in.
-- No windows. A native progress bar while it works and a message box at the end; settings live in `LeanD2RExtractor.json`.
+- No windows. A native progress bar while it works and a message box at the end; settings live in `LeanD2RExtractor.ini`.
 - One operation instead of Extract / Update / Undo: archives are compared with the store and only differences are written. A first run, a game patch, an interrupted run and a language change are all the same comparison.
 - Files are unpacked once into a store (`base\` and `locale\<lang>\`) and linked into each destination with one symlink per file. Real files and foreign links in a destination are never touched, which is how mods override game files.
 - Removed: the WPF interface, self-updater, sponsor link, undo, run history, destination management and Newtonsoft.Json.

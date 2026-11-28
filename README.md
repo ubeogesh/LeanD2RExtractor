@@ -13,16 +13,18 @@ game's storage.
 
 ## Using it
 
-1. Copy `LeanD2RExtractor.exe` into the game folder (the one containing `D2R.exe`).
-2. Run it. A progress bar shows while it works, and a message box reports the result.
+1. Copy `LeanD2RExtractor.exe` and `LeanD2RExtractor.ini` into the game folder (the one
+   containing `D2R.exe`).
+2. Open the `.ini` and set where the files should be unpacked and which language you want
+   (see [Settings](#settings)). Do this first: the first run unpacks about 45 GB.
+3. Run the exe. A progress bar shows while it works, and a message box reports the result.
 
-That is the whole interface. On the first run it unpacks everything (about 45 GB, and a
-few minutes) and writes a settings file, `LeanD2RExtractor.json`, beside the exe. On later
-runs it works out what changed since — a game patch, a new language, a missing file —
-and does only that. There is no Extract/Update choice to make.
+If you run the exe without an `.ini`, it writes the default one and stops, so you can edit it.
+On later runs it works out what changed since — a game patch, a new language, a missing
+file — and does only that. There is no Extract/Update choice to make.
 
-Windows needs to allow symbolic links: turn on **Developer Mode** (Settings → Privacy &
-security → For developers), or run the exe as administrator. It checks first and says so,
+Windows needs to allow symbolic links: turn on **Developer Mode** (Settings → Updates &
+Security → For developers), or run the exe as administrator. It checks first and says so,
 before it spends any time unpacking.
 
 ## What it makes
@@ -30,7 +32,7 @@ before it spends any time unpacking.
 ```
 <game folder>\
   LeanD2RExtractor.exe
-  LeanD2RExtractor.json        settings
+  LeanD2RExtractor.ini        settings
   LeanD2RExtractor.log         what the last run did
   d2r-store\               the one real copy of the files
     base\data\...            from the game's own archives
@@ -45,16 +47,16 @@ To get a file's link back, delete the file and run again.
 
 ## Settings
 
-`LeanD2RExtractor.json`, with comments, created on first run. Relative paths start from the
+`LeanD2RExtractor.ini`, a plain `Key = value` file with comments, downloaded beside the exe. Paths are written as they are (`D:\Mods\D2R`, no doubled backslashes). Relative paths start from the
 exe's folder.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `store` | `".\\d2r-store"` | Where the real files live. |
-| `language` | `null` | A locale to unpack too, e.g. `"itIT"`. It sits in its own layer, so changing it repoints links without re-extracting. |
-| `destinations` | `["."]` | Folders that receive links. `"."` is the game folder. Add a mod folder to give it a full set too. |
-| `verifyContents` | `false` | Checksum every stored file each run. Slow (reads the whole store), but catches damage that does not change a file's size. |
-| `readOnlyStore` | `false` | Mark stored files read-only so a mod tool cannot write through a link into the store. Off while tools like D2RMM's direct mode need to overwrite in place. |
+| `Store` | `.\d2r-store` | Where the real files live. |
+| `Language` | empty | A locale to unpack too, e.g. `itIT`. It sits in its own layer, so changing it repoints links without re-extracting. |
+| `Destination` | `.` | Folder that receives links; `.` is the game folder. Repeat the line to add a mod folder and give it a full set too. |
+| `Verify contents` | `false` | Checksum every stored file each run. Slow (reads the whole store), but catches damage that does not change a file's size. |
+| `Read only store` | `false` | Mark stored files read-only so a mod tool cannot write through a link into the store. Off while tools like D2RMM's direct mode need to overwrite in place. |
 
 Known languages: `deDE enUS esES esMX frFR itIT jaJP koKR plPL ptBR ruRU zhCN zhTW`.
 
@@ -63,7 +65,7 @@ Known languages: `deDE enUS esES esMX frFR itIT jaJP koKR plPL ptBR ruRU zhCN zh
 Because links point into the store, a tool that overwrites a file in place writes into
 the store itself, and every destination sees the change. Where possible, install mods so
 the tool replaces the link rather than writing through it: delete the link, then put the
-mod's file where it was. With `readOnlyStore` on, a write-through is refused instead of
+mod's file where it was. With `Read only store` on, a write-through is refused instead of
 silently succeeding (and Windows Explorer reports that refusal as needing administrator
 rights).
 

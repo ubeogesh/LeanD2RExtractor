@@ -1,4 +1,3 @@
-using System.Text.Json;
 using D2RExtractor.Models;
 using D2RExtractor.Services;
 using D2RExtractor.Ui;
@@ -46,20 +45,22 @@ internal static class Program
         string configPath = Path.Combine(exeDir, AppConfig.FileName);
 
         // ---- Config -------------------------------------------------------------
-        bool createdConfig = false;
+        // The settings are meant to be edited before the first run, which unpacks ~45 GB. The release
+        // ships the file; if it is missing, write the default and stop so it can be looked at.
         if (!File.Exists(configPath))
         {
             File.WriteAllText(configPath, AppConfig.Template);
-            createdConfig = true;
+            Dialogs.Info($"No settings file was found, so a default one was created:\n{configPath}\n\n" +
+                         "Edit it (where to unpack, which language), then run again. Nothing has been unpacked yet.");
+            return 2;
         }
 
         AppConfig config;
         try
         {
-            config = JsonSerializer.Deserialize(File.ReadAllText(configPath), AppJsonContext.Default.AppConfig)
-                     ?? throw new JsonException("the file is empty");
+            config = AppConfig.Parse(File.ReadAllText(configPath));
         }
-        catch (JsonException ex)
+        catch (FormatException ex)
         {
             Dialogs.Error($"{AppConfig.FileName} could not be read: {ex.Message}\n\n{configPath}");
             return 1;
@@ -128,11 +129,11 @@ internal static class Program
                 return (synced, linked, ownFiles);
             });
 
-        Dialogs.Info(Summarise(result, links, own, createdConfig, configPath));
+        Dialogs.Info(Summarise(result, links, own));
         return 0;
     }
 
-    private static string Summarise(SyncResult r, LinkResult l, InstallSpecificResult own, bool createdConfig, string configPath)
+    private static string Summarise(SyncResult r, LinkResult l, InstallSpecificResult own)
     {
         string text = r.FilesWritten == 0 && r.FilesRemoved == 0
             ? $"The stored game files are up to date ({r.FilesUnchanged:N0} files checked)."
@@ -154,9 +155,6 @@ internal static class Program
             text += "\n\nThese places are not game installs, so they did not get the install-specific files the game " +
                     "needs (it warns about a version mismatch without them). Copy each one in from its install yourself:\n" +
                     string.Join("\n", own.Missing.Select(m => $"  {Path.Combine(m.Destination, m.RelPath)}"));
-
-        if (createdConfig)
-            text += $"\n\nA default settings file was created:\n{configPath}";
 
         return text;
     }
