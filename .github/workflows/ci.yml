@@ -1,14 +1,10 @@
-# Build every push and pull request.
+# Build, test and AOT-publish every push and pull request.
 #
-# Windows only, because the app targets net8.0-windows: it uses WPF, which does
-# not build anywhere else.
+# Windows only: the app calls Win32 directly and links CascLib with the MSVC toolchain, which the
+# windows-latest runner provides.
 #
-# The tests cover the parts that fail quietly: which files a destination owns and
-# will therefore delete, whether two destinations overlap, and whether a
-# published version is newer than the one running. None of those announce
-# themselves when they go wrong - a version comparison that is too shy simply
-# never mentions a release again - which is why they are checked here rather
-# than noticed later.
+# The AOT publish is here, not just in the release workflow, because that is where a trimming or
+# link problem would show up - a debug build would never notice.
 name: CI
 
 on:
@@ -23,16 +19,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
 
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
-      - name: Restore
-        run: dotnet restore D2RExtractor.sln
+      - name: Build and test
+        shell: pwsh
+        run: |
+          ./build-casclib.ps1
+          dotnet test D2RExtractor.sln -c Release -p:Platform=x64 --verbosity normal
 
-      - name: Build
-        run: dotnet build D2RExtractor.sln --no-restore -c Release
-
-      - name: Test
-        run: dotnet test D2RExtractor.sln --no-build -c Release --verbosity normal
+      - name: Publish (NativeAOT)
+        shell: pwsh
+        run: ./publish.ps1 -SkipTests

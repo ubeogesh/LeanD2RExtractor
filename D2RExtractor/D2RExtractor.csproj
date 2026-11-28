@@ -2,83 +2,57 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UseWPF>true</UseWPF>
-    <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
-    <AssemblyName>D2RExtractor</AssemblyName>
+    <AssemblyName>LeanD2RExtractor</AssemblyName>
     <RootNamespace>D2RExtractor</RootNamespace>
-    <Version>1.1.8</Version>
+    <Version>1.0.0</Version>
+    <Product>Lean D2R Extractor</Product>
+    <AssemblyTitle>Lean D2R Extractor</AssemblyTitle>
+    <Description>Unpacks Diablo II: Resurrected game files into a shared store and links them into the game folder.</Description>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
+
+    <!-- Comctl32 v6 (needed for TaskDialog) and DPI awareness. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- NativeAOT: one native exe, no .NET runtime needed on the machine. -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>false</StackTraceSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <DebugType>none</DebugType>
+
+    <!-- Source-generated JSON only: no reflection, so this stays NativeAOT-compatible. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <InternalsVisibleTo Include="D2RExtractor.Tests" />
   </ItemGroup>
 
   <!--
-    Where the app's "Support D2R File Extractor" button sends people.
-
-    This repository is meant to be published. A funding handle is not a secret —
-    it exists to be given out — but it identifies a person, and a fork built
-    from source must not quietly solicit donations to whoever wrote the code.
-    Left empty, as it is here, the app has no donate button at all: nothing to
-    strip out of a fork, and nothing to remember to remove.
-
-    Set it only when publishing a release:
-
-      .\publish.ps1 -SponsorUrl "https://github.com/sponsors/<user>"
-
-    An {amount} placeholder, if the destination understands one, turns the ask
-    into a picker; without it the ask is a single button. See SponsorLink.
+    CascLib (Battle.net storage) is compiled from the external\CascLib submodule into a static
+    library by build-casclib.ps1, and linked straight into the exe: no DLL to ship or extract.
+    DirectPInvoke makes the [DllImport("CascLib.dll")] calls resolve to that linked-in code.
   -->
   <PropertyGroup>
-    <SponsorUrl></SponsorUrl>
+    <CascLibStatic>$(MSBuildThisFileDirectory)..\build\casclib\Release\casc.lib</CascLibStatic>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(SponsorUrl)' != ''">
-    <AssemblyMetadata Include="SponsorUrl" Value="$(SponsorUrl)" />
-  </ItemGroup>
-
-  <!--
-    Where the app looks to see whether a newer release exists.
-
-    Unlike SponsorUrl this DOES have a default, because the two properties are
-    solving opposite problems. A donate link left in by accident asks strangers
-    for money on the author's behalf, so it defaults to off. An update feed left
-    out by accident is silent in the other direction: the app simply never
-    mentions a release again, and nobody reports a notification that did not
-    arrive. Defaulting it on is the failure that gets noticed.
-
-    A fork should point this at its own releases or blank it, which is a one
-    line change either way:
-
-      <UpdateFeedUrl></UpdateFeedUrl>
-  -->
-  <PropertyGroup>
-    <UpdateFeedUrl Condition="'$(UpdateFeedUrl)' == ''">https://api.github.com/repos/levinium/D2RExtractor/releases/latest</UpdateFeedUrl>
-    <UpdatePageUrl Condition="'$(UpdatePageUrl)' == ''">https://github.com/levinium/D2RExtractor/releases/latest</UpdatePageUrl>
-  </PropertyGroup>
-
-  <ItemGroup Condition="'$(UpdateFeedUrl)' != ''">
-    <AssemblyMetadata Include="UpdateFeedUrl" Value="$(UpdateFeedUrl)" />
-    <AssemblyMetadata Include="UpdatePageUrl" Value="$(UpdatePageUrl)" />
-  </ItemGroup>
-
   <ItemGroup>
-    <Resource Include="Resources\app.ico" />
+    <DirectPInvoke Include="CascLib" />
+    <DirectPInvoke Include="CascLib.dll" />
+    <NativeLibrary Include="$(CascLibStatic)" Condition="Exists('$(CascLibStatic)')" />
+    <LinkerArg Include="wininet.lib" />
   </ItemGroup>
 
-  <!-- Bundle the native CascLib.dll — Link flattens it to the output root next to the exe -->
-  <ItemGroup>
-    <Content Include="Tools\CascLib.dll" Condition="Exists('Tools\CascLib.dll')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>CascLib.dll</Link>
-    </Content>
-  </ItemGroup>
+  <Target Name="RequireCascLibStatic" BeforeTargets="PrepareForILLink;IlcCompile" Condition="'$(PublishAot)' == 'true' and !Exists('$(CascLibStatic)')">
+    <Error Text="CascLib has not been built. Run .\build-casclib.ps1 first." />
+  </Target>
 
 </Project>

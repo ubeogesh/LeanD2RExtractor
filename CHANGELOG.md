@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0
+
+The project is now **Lean D2R Extractor**, rewritten as a configuration-driven tool. Versioning starts over here. Nothing from the original project (settings, manifests, extracted folders) is read.
+
+- One native exe (NativeAOT, ~3 MB), no .NET runtime and no CascLib.dll: CascLib is compiled from a submodule and linked in.
+- No windows. A native progress bar while it works and a message box at the end; settings live in `LeanD2RExtractor.json`.
+- One operation instead of Extract / Update / Undo: archives are compared with the store and only differences are written. A first run, a game patch, an interrupted run and a language change are all the same comparison.
+- Files are unpacked once into a store (`base\` and `locale\<lang>\`) and linked into each destination with one symlink per file. Real files and foreign links in a destination are never touched, which is how mods override game files.
+- Removed: the WPF interface, self-updater, sponsor link, undo, run history, destination management and Newtonsoft.Json.
+
+---
+
+# Upstream history
+
+The entries below are from levinium/D2RExtractor, which this project was forked from, before the rewrite. Their version numbers belong to that project.
+
 ## 1.1.8
 
 - **Each installation can now extract to somewhere other than the game folder, or to several places at once.** The folder icon on each row opens **Destinations**. By default there is one, the game folder, and everything behaves exactly as it always has — the feature costs nothing to ignore. Add another and every Extract and Update writes to all of them, one after the other, which is what makes a mods folder or a separate copy for manual patching practical.

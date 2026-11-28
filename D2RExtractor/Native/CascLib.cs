@@ -8,13 +8,11 @@ using D2RExtractor.Models;
 namespace D2RExtractor.Native;
 
 /// <summary>
-/// P/Invoke declarations for Ladislav Zezula's CascLib.dll.
+/// P/Invoke declarations for Ladislav Zezula's CascLib.
 ///
-/// IMPORTANT: You must place CascLib.dll (x64) in the Tools\ folder before building.
-/// Obtain it from either:
-///   - Ladik's CASC Viewer download: https://www.zezula.net/en/casc/main.html
-///     (extract CascLib.dll from the CascViewer zip)
-///   - CascLib GitHub releases: https://github.com/ladislav-zezula/CascLib
+/// CascLib is built from the external\CascLib submodule (see build-casclib.ps1) and linked
+/// statically into the exe; the "CascLib.dll" name below is resolved by DirectPInvoke at link
+/// time, so there is no DLL at run time.
 ///
 /// This wrapper targets modern CascLib builds (2.x+) using CASC_MAX_PATH = 1024.
 /// If you are using an older build, adjust CASC_MAX_PATH below and recompile.
@@ -366,13 +364,6 @@ internal static class CascLib
         args.Size = (IntPtr)Marshal.SizeOf<CASC_OPEN_STORAGE_ARGS>();
         args.dwFlags = dwFlags;
         return args;
-    }
-
-    /// <summary>Returns true if CascLib.dll exists next to the executable.</summary>
-    internal static bool IsDllPresent()
-    {
-        string dllPath = Path.Combine(AppContext.BaseDirectory, DllName);
-        return File.Exists(dllPath);
     }
 
     /// <summary>

@@ -1,0 +1,153 @@
+using System.Text.Json;
+using D2RExtractor.Models;
+using D2RExtractor.Services;
+using D2RExtractor.Ui;
+
+namespace D2RExtractor;
+
+internal static class Program
+{
+    /// <summary>
+    /// The run: read the config, look at what is in the store, and do whatever brings it up to date.
+    /// There are no modes to pick — a missing store, an interrupted run, a game patch and a language
+    /// change all come out of the same comparison.
+    /// </summary>
+    /// <remarks>
+    /// <c>--source &lt;folder&gt;</c> reads from a folder other than the executable's own. It exists
+    /// for development; the intended use is the exe sitting in the game folder.
+    /// </remarks>
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        LoggingService.Initialize();
+
+        try
+        {
+            return Run(args);
+        }
+        catch (OperationCanceledException)
+        {
+            LoggingService.Write("Cancelled.");
+            Dialogs.Info("Cancelled. Files already unpacked are kept, and the next run carries on from there.");
+            return 2;
+        }
+        catch (Exception ex)
+        {
+            LoggingService.Write($"FAILED: {ex}");
+            Dialogs.Error($"{ex.Message}\n\nDetails are in:\n{LoggingService.LogPath}");
+            return 1;
+        }
+    }
+
+    private static int Run(string[] args)
+    {
+        string exeDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        string source = Option(args, "--source") ?? exeDir;
+        string configPath = Path.Combine(exeDir, AppConfig.FileName);
+
+        // ---- Config -------------------------------------------------------------
+        bool createdConfig = false;
+        if (!File.Exists(configPath))
+        {
+            File.WriteAllText(configPath, AppConfig.Template);
+            createdConfig = true;
+        }
+
+        AppConfig config;
+        try
+        {
+            config = JsonSerializer.Deserialize(File.ReadAllText(configPath), AppJsonContext.Default.AppConfig)
+                     ?? throw new JsonException("the file is empty");
+        }
+        catch (JsonException ex)
+        {
+            Dialogs.Error($"{AppConfig.FileName} could not be read: {ex.Message}\n\n{configPath}");
+            return 1;
+        }
+
+        if (config.Validate() is { } problem)
+        {
+            Dialogs.Error($"{AppConfig.FileName}: {problem}\n\n{configPath}");
+            return 1;
+        }
+
+        // ---- Preconditions --------------------------------------------------------
+        if (Synchronizer.ValidateSource(source) is { } bad)
+        {
+            Dialogs.Error(bad + $"\n\nLooked in:\n{source}");
+            return 1;
+        }
+
+        string storeRoot = Path.GetFullPath(config.Store, exeDir);
+        var store = new StoreFiles(storeRoot);
+        string? language = config.CanonicalLanguage;
+
+        // Destinations are resolved the same way as the store: relative to this folder, so "." is the
+        // game folder the exe sits in.
+        string[] destinations = [.. config.Destinations.Select(d => Path.GetFullPath(d, exeDir)).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+        if (LinkSync.ValidateLayout(storeRoot, destinations) is { } layout)
+        {
+            Dialogs.Error($"{AppConfig.FileName}: {layout}");
+            return 1;
+        }
+
+        // Found out now, not after an hour of unpacking.
+        if (destinations.Length > 0 && LinkSync.CheckSymlinkSupport(storeRoot) is { } noLinks)
+        {
+            Dialogs.Error(noLinks);
+            return 1;
+        }
+
+        LoggingService.Write($"Source: {source}");
+        LoggingService.Write($"Store: {storeRoot}; language: {language ?? "none"}; verify: {config.VerifyContents}");
+
+        bool fresh = store.Load() is null;
+        if (fresh && Synchronizer.CheckDiskSpace(storeRoot) is { } space
+            && !Dialogs.Confirm(space + "\n\nContinue anyway?"))
+        {
+            return 2;
+        }
+
+        // ---- Do it ------------------------------------------------------------------
+        var sync = new Synchronizer();
+        (SyncResult result, LinkResult links) = ProgressDialog.Run(
+            fresh ? "Unpacking Diablo II: Resurrected" : "Updating the unpacked game files",
+            (progress, ct) =>
+            {
+                SyncResult synced = sync.Run(source, store, language, config.VerifyContents, config.ReadOnlyStore, progress, LoggingService.Write, ct);
+                LinkResult linked = LinkSync.Run(store, language, destinations, progress, LoggingService.Write, ct);
+                return (synced, linked);
+            });
+
+        Dialogs.Info(Summarise(result, links, createdConfig, configPath));
+        return 0;
+    }
+
+    private static string Summarise(SyncResult r, LinkResult l, bool createdConfig, string configPath)
+    {
+        string text = r.FilesWritten == 0 && r.FilesRemoved == 0
+            ? $"The stored game files are up to date ({r.FilesUnchanged:N0} files checked)."
+            : $"{(r.WasFreshExtract ? "Unpacked" : "Updated")} the store: {r.FilesWritten:N0} files written " +
+              $"({Synchronizer.FormatBytes(r.BytesWritten)}), {r.FilesRemoved:N0} removed, {r.FilesUnchanged:N0} unchanged.";
+
+        text += l.Changed == 0
+            ? $"\n\nLinks are up to date ({l.Unchanged:N0})."
+            : $"\n\nLinks: {l.Created:N0} created, {l.Repointed:N0} repointed, {l.Removed:N0} removed, {l.Unchanged:N0} unchanged.";
+
+        if (l.Overridden > 0)
+            text += $"\n{l.Overridden:N0} file(s) in the destinations were left alone because they are not links to the store " +
+                    "(mods, or files from an earlier extraction). Delete one and run again to get its link back.";
+
+        if (createdConfig)
+            text += $"\n\nA default settings file was created:\n{configPath}";
+
+        return text;
+    }
+
+    private static string? Option(string[] args, string name)
+    {
+        int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+}

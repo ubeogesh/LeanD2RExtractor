@@ -2,21 +2,20 @@
 [Bb]in/
 [Oo]bj/
 
-# Scratch csproj the WPF targets write beside the real one during a build
-*_wpftmp.csproj
-
 # Visual Studio / Rider / VS Code workspace state
 .vs/
+.vscode/
 .idea/
 *.user
 *.suo
 *.userosscache
 *.sln.docstates
 
-# Publish artifacts
-publish/
+# Publish output (publish.ps1 stages in build/ and writes the exe to dist/)
 dist/
-*.zip
+
+# CascLib and publish build output (build-casclib.ps1, publish.ps1)
+/build/
 
 # Logs and crash dumps
 *.log
@@ -25,7 +24,3 @@ dist/
 # NuGet
 *.nupkg
 packages/
-
-# The native CascLib.dll is intentionally tracked (see D2RExtractor/Tools/) —
-# the build copies it next to the executable and it is required to build.
-!D2RExtractor/Tools/CascLib.dll

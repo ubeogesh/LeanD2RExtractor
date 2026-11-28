@@ -12,12 +12,23 @@
     <RootNamespace>CascDiagnostic</RootNamespace>
   </PropertyGroup>
 
-  <!-- Bundle the native CascLib.dll from the main project's Tools folder -->
+  <!--
+    CascLib.dll is built from the external\CascLib submodule by:  .\build-casclib.ps1 -Dll
+    It is not a committed file, so the tool builds without it but cannot run.
+  -->
+  <PropertyGroup>
+    <CascLibDll>$(MSBuildThisFileDirectory)..\build\casclib-dll\Release\CascLib.dll</CascLibDll>
+  </PropertyGroup>
+
   <ItemGroup>
-    <Content Include="..\D2RExtractor\Tools\CascLib.dll" Condition="Exists('..\D2RExtractor\Tools\CascLib.dll')">
+    <Content Include="$(CascLibDll)" Condition="Exists('$(CascLibDll)')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>CascLib.dll</Link>
     </Content>
   </ItemGroup>
+
+  <Target Name="WarnNoCascLibDll" BeforeTargets="Build" Condition="!Exists('$(CascLibDll)')">
+    <Warning Text="CascLib.dll has not been built, so CascDiagnostic will not run. Run .\build-casclib.ps1 -Dll" />
+  </Target>
 
 </Project>
