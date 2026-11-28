@@ -49,6 +49,19 @@ if (-not $cmake) { throw 'CMake not found. Install the Visual Studio C++ build t
 # under 'Stop'. Exit codes are checked explicitly instead.
 $ErrorActionPreference = 'Continue'
 
+# Pick the generator for the Visual Studio that is actually installed, rather than naming one: the
+# CI runner images move to a newer Visual Studio over time. If it can't be told, CMake's default
+# generator on Windows is the newest Visual Studio it can find.
+$generator = @()
+$vswhereExe = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+if (Test-Path $vswhereExe) {
+    $vsVersion = & $vswhereExe -latest -products * -property installationVersion
+    switch -Regex ($vsVersion) {
+        '^17\.' { $generator = @('-G', 'Visual Studio 17 2022') }
+        '^18\.' { $generator = @('-G', 'Visual Studio 18 2026') }
+    }
+}
+
 function Build-CascLib {
     param([string] $OutDir, [string] $Product, [string] $Target, [string[]] $Options)
 
@@ -58,7 +71,10 @@ function Build-CascLib {
     }
 
     # ANSI (the P/Invoke declarations are CharSet.Ansi), x64.
-    & $cmake -S $src -B $OutDir -G 'Visual Studio 17 2022' -A x64 @Options
+    # CMAKE_POLICY_VERSION_MINIMUM: CascLib declares an ancient cmake_minimum_required, which
+    # CMake 4 (on the CI runners) refuses. Older CMake ignores the variable.
+    # The value is quoted: unquoted, PowerShell splits "=3.5" at the dot and CMake sees "3" and ".5".
+    & $cmake -S $src -B $OutDir @generator -A x64 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' @Options
     if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 
     & $cmake --build $OutDir --config Release --target $Target
