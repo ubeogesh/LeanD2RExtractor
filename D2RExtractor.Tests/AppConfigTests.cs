@@ -19,6 +19,17 @@ public sealed class AppConfigTests
         config.Destinations.ShouldBe(["."]);
         config.VerifyContents.ShouldBeFalse();
         config.ReadOnlyStore.ShouldBeFalse();
+        config.OverwriteMismatching.ShouldBeFalse();
+        config.LogLevel.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public void LogLevelAndOverwriteMismatchingAreRead()
+    {
+        AppConfig config = Parse("Log level = INFO\nOverwrite mismatching files = true");
+        config.LogLevel.ShouldBe(LogLevel.Info);
+        config.OverwriteMismatching.ShouldBeTrue();
+        Should.Throw<FormatException>(() => Parse("Log level = chatty"));
     }
 
     [Fact]

@@ -48,8 +48,8 @@ public sealed class LinkSyncTests : IDisposable
     private void Record(params string[] rels) =>
         _store.WriteAll(rels.Select(r => new ManifestEntry(r, null, 1)));
 
-    private LinkResult Run(string? language = null) =>
-        LinkSync.Run(_store, language, [_dest], null, null, CancellationToken.None);
+    private LinkResult Run(string? language = null, bool overwrite = false, Action<string>? log = null) =>
+        LinkSync.Run(_store, language, [_dest], null, log, CancellationToken.None, overwrite);
 
     private string DestFile(string rel) => Path.Combine(_dest, rel);
 
@@ -95,6 +95,83 @@ public sealed class LinkSyncTests : IDisposable
         result.Overridden.ShouldBe(1);
         result.Created.ShouldBe(0);
         File.ReadAllText(DestFile(@"data\global\a.txt")).ShouldBe("modded");
+    }
+
+    [Fact]
+    public void ARealFileIdenticalToTheStoreFileIsTurnedBackIntoALink()
+    {
+        RequireLinks();
+        Put(@"base\data\global\a.txt", "original");
+        Record(@"base\data\global\a.txt");
+        Directory.CreateDirectory(DestFile(@"data\global"));
+        File.WriteAllText(DestFile(@"data\global\a.txt"), "original");
+        File.SetAttributes(DestFile(@"data\global\a.txt"), FileAttributes.ReadOnly);
+
+        LinkResult result = Run();
+
+        result.Reclaimed.ShouldBe(1);
+        result.Overridden.ShouldBe(0);
+        new FileInfo(DestFile(@"data\global\a.txt")).LinkTarget.ShouldNotBeNull();
+        File.ReadAllText(DestFile(@"data\global\a.txt")).ShouldBe("original");
+        Run().Changed.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ARealFileOfTheSameSizeButDifferentContentIsStillAMod()
+    {
+        RequireLinks();
+        Put(@"base\data\global\a.txt", "original");
+        Record(@"base\data\global\a.txt");
+        Directory.CreateDirectory(DestFile(@"data\global"));
+        File.WriteAllText(DestFile(@"data\global\a.txt"), "0riginal");
+
+        LinkResult result = Run();
+
+        result.Reclaimed.ShouldBe(0);
+        result.Overridden.ShouldBe(1);
+        File.ReadAllText(DestFile(@"data\global\a.txt")).ShouldBe("0riginal");
+    }
+
+    [Fact]
+    public void MismatchingFilesAreListedInTheLogOncePerDestination()
+    {
+        RequireLinks();
+        Put(@"base\data\global\a.txt", "original");
+        Put(@"base\data\global\b.txt", "original");
+        Record(@"base\data\global\a.txt", @"base\data\global\b.txt");
+        Directory.CreateDirectory(DestFile(@"data\global"));
+        File.WriteAllText(DestFile(@"data\global\a.txt"), "edited");
+        File.WriteAllText(DestFile(@"data\global\b.txt"), "edited too");
+        var messages = new List<string>();
+
+        Run(log: messages.Add);
+
+        string report = messages.Single(m => m.StartsWith("Mismatching files"));
+        report.ShouldContain(@"data\global\a.txt");
+        report.ShouldContain(@"data\global\b.txt");
+    }
+
+    [Fact]
+    public void MismatchingFilesAreReplacedWhenOverwritingIsOn()
+    {
+        RequireLinks();
+        Put(@"base\data\global\a.txt", "original");
+        Put(@"base\data\global\b.txt", "original");
+        Record(@"base\data\global\a.txt", @"base\data\global\b.txt");
+        Directory.CreateDirectory(DestFile(@"data\global"));
+        File.WriteAllText(DestFile(@"data\global\a.txt"), "edited");
+        string elsewhere = Path.Combine(_root, "other.txt");
+        File.WriteAllText(elsewhere, "mine");
+        File.CreateSymbolicLink(DestFile(@"data\global\b.txt"), elsewhere);
+
+        LinkResult result = Run(overwrite: true);
+
+        result.Overwritten.ShouldBe(2);
+        result.Overridden.ShouldBe(0);
+        File.ReadAllText(DestFile(@"data\global\a.txt")).ShouldBe("original");
+        File.ReadAllText(DestFile(@"data\global\b.txt")).ShouldBe("original");
+        File.ReadAllText(elsewhere).ShouldBe("mine");
+        Run(overwrite: true).Changed.ShouldBe(0);
     }
 
     [Fact]

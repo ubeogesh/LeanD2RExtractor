@@ -8,13 +8,15 @@ namespace D2RExtractor.Services;
 /// <param name="Removed">Links of ours whose file the game no longer has.</param>
 /// <param name="Unchanged">Links already correct.</param>
 /// <param name="Overridden">Paths holding something that is not our link — a mod's file — and so left alone.</param>
-public sealed record LinkResult(int Created, int Repointed, int Removed, int Unchanged, int Overridden)
+/// <param name="Overwritten">Mismatching files replaced with links because the settings asked for it.</param>
+/// <param name="Reclaimed">Real files that were byte-identical to the store's file (a mod tool restoring the original on uninstall, say) and were turned back into links.</param>
+public sealed record LinkResult(int Created, int Repointed, int Removed, int Unchanged, int Overridden, int Reclaimed = 0, int Overwritten = 0)
 {
     public static LinkResult operator +(LinkResult a, LinkResult b) => new(
         a.Created + b.Created, a.Repointed + b.Repointed, a.Removed + b.Removed,
-        a.Unchanged + b.Unchanged, a.Overridden + b.Overridden);
+        a.Unchanged + b.Unchanged, a.Overridden + b.Overridden, a.Reclaimed + b.Reclaimed, a.Overwritten + b.Overwritten);
 
-    public int Changed => Created + Repointed + Removed;
+    public int Changed => Created + Repointed + Removed + Reclaimed + Overwritten;
 }
 
 /// <summary>
@@ -25,6 +27,11 @@ public sealed record LinkResult(int Created, int Repointed, int Removed, int Unc
 /// replaces is a link whose target is inside the store. A real file, or a link to anywhere else, is
 /// somebody's own and is left exactly as it is — which is also how a mod overrides a game file: by
 /// putting its own file where the link would be.
+/// </para>
+/// <para>
+/// One exception, which is not a deletion of anyone's work: a real file whose content is identical
+/// to the store's file is the original, not a mod. Mod tools produce these when they uninstall (they
+/// write the original back as a plain file), so such a file is replaced by the link it should be.
 /// </para>
 /// <para>
 /// Links are per file, never per folder. A folder link would make every mod write land inside the
@@ -83,7 +90,8 @@ public static class LinkSync
         IReadOnlyList<string> destinations,
         IProgress<SyncProgress>? progress,
         Action<string>? log,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool overwriteMismatching = false)
     {
         Dictionary<string, string> desired = BuildDesired(store, language);
         log?.Invoke($"Linking {desired.Count:N0} files into {destinations.Count} destination(s).");
@@ -96,9 +104,10 @@ public static class LinkSync
             ct.ThrowIfCancellationRequested();
             log?.Invoke($"Destination: {dest}");
 
-            var one = SyncDestination(store.Root, dest, desired, grand, ref done, progress, log, ct);
+            var one = SyncDestination(store.Root, dest, desired, overwriteMismatching, grand, ref done, progress, log, ct);
             log?.Invoke($"  {one.Created:N0} created, {one.Repointed:N0} repointed, {one.Removed:N0} removed, " +
-                        $"{one.Unchanged:N0} unchanged, {one.Overridden:N0} left alone (not ours).");
+                        $"{one.Unchanged:N0} unchanged, {one.Reclaimed:N0} vanilla replaced, " +
+                        $"{one.Overwritten:N0} mismatching overwritten, {one.Overridden:N0} mismatching untouched.");
             total += one;
         }
 
@@ -131,6 +140,7 @@ public static class LinkSync
         string storeRoot,
         string dest,
         Dictionary<string, string> desired,
+        bool overwriteMismatching,
         int grandTotal,
         ref int done,
         IProgress<SyncProgress>? progress,
@@ -139,7 +149,8 @@ public static class LinkSync
     {
         Dictionary<string, Existing> existing = Scan(dest, desired.Count, progress, ct);
 
-        int created = 0, repointed = 0, removed = 0, unchanged = 0, overridden = 0, loggedOverrides = 0;
+        int created = 0, repointed = 0, removed = 0, unchanged = 0, overridden = 0, reclaimed = 0, overwritten = 0;
+        List<string> overwrittenFiles = [], untouchedFiles = [];
         var tick = Stopwatch.StartNew();
 
         foreach ((string rel, string storeFile) in desired)
@@ -154,9 +165,23 @@ public static class LinkSync
             }
             else if (found.LinkTarget is null || !IsUnder(Resolve(found.LinkTarget, path), storeRoot))
             {
-                // A real file, or a link to somewhere that is not our store: someone else's, and it wins.
-                overridden++;
-                if (loggedOverrides++ < 200) log?.Invoke($"  left alone (not ours): {rel}");
+                bool isRealFile = found.LinkTarget is null;
+
+                if (isRealFile && TryReclaim(path, storeFile))
+                {
+                    reclaimed++;
+                }
+                else if (overwriteMismatching && TryReplaceWithLink(path, storeFile, clearReadOnly: isRealFile))
+                {
+                    overwritten++;
+                    overwrittenFiles.Add(rel);
+                }
+                else
+                {
+                    // A real file, or a link to somewhere that is not our store: someone else's, and it wins.
+                    overridden++;
+                    untouchedFiles.Add(rel);
+                }
             }
             else if (SamePath(Resolve(found.LinkTarget, path), storeFile))
             {
@@ -193,8 +218,11 @@ public static class LinkSync
             foreach (string root in Roots)
                 RemoveEmptyDirectories(Path.Combine(dest, root));
 
+        LogFiles(log, $"Mismatching files overwritten with links in {dest}", overwrittenFiles);
+        LogFiles(log, $"Mismatching files left untouched in {dest}", untouchedFiles);
+
         progress?.Report(new SyncProgress(SyncPhase.Linking, done, grandTotal));
-        return new LinkResult(created, repointed, removed, unchanged, overridden);
+        return new LinkResult(created, repointed, removed, unchanged, overridden, reclaimed, overwritten);
     }
 
     /// <summary>
@@ -234,6 +262,72 @@ public static class LinkSync
         }
 
         return result;
+    }
+
+    /// <summary>One log message listing the files, or nothing when there are none.</summary>
+    private static void LogFiles(Action<string>? log, string heading, List<string> files)
+    {
+        if (files.Count > 0)
+            log?.Invoke($"{heading} ({files.Count:N0}):\n" + string.Join("\n", files.Select(f => "  " + f)));
+    }
+
+    /// <summary>
+    /// Replaces a real file with a link when it is exactly the store's file. Length is compared first,
+    /// so a modded file is almost always dismissed without being read. False (file untouched) when the
+    /// content differs or anything about the file cannot be read or replaced, e.g. the game has it open.
+    /// </summary>
+    private static bool TryReclaim(string path, string storeFile)
+    {
+        try
+        {
+            if (new FileInfo(path).Length != new FileInfo(storeFile).Length) return false;
+            if (!SameContent(path, storeFile)) return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return TryReplaceWithLink(path, storeFile, clearReadOnly: true);
+    }
+
+    /// <summary>
+    /// Deletes whatever is at <paramref name="path"/> (a real file, or a link, in which case only the
+    /// link goes) and puts a link to the store file there. False, leaving things as they were where
+    /// possible, when the delete or the link fails. <paramref name="clearReadOnly"/> is for real files:
+    /// the read-only attribute would block the delete.
+    /// </summary>
+    private static bool TryReplaceWithLink(string path, string storeFile, bool clearReadOnly)
+    {
+        try
+        {
+            if (clearReadOnly) File.SetAttributes(path, FileAttributes.Normal);
+            File.Delete(path);
+            MakeLink(path, storeFile);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool SameContent(string a, string b)
+    {
+        // Under the large-object threshold (85 KB), so a hundred of these do not each allocate on the LOH.
+        const int BufferSize = 64 * 1024;
+        using var fa = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize);
+        using var fb = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize);
+        var bufA = new byte[BufferSize];
+        var bufB = new byte[BufferSize];
+
+        while (true)
+        {
+            int n = fa.ReadAtLeast(bufA, bufA.Length, throwOnEndOfStream: false);
+            int m = fb.ReadAtLeast(bufB, bufB.Length, throwOnEndOfStream: false);
+            if (n != m || !bufA.AsSpan(0, n).SequenceEqual(bufB.AsSpan(0, m))) return false;
+            if (n == 0) return true;
+        }
     }
 
     private static void MakeLink(string path, string target)

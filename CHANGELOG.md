@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New `Log level` setting (`error` by default, or `info`). The log now holds only errors unless asked for more; at `info` it also lists the mismatching files of each destination.
+- New `Overwrite mismatching files` setting (off by default): replaces files that do not match the stored original with links.
+- A real file in a destination that is byte-identical to the stored original is turned back into a link. This stops files leaking out of the store when a mod tool restores originals as plain files on uninstall. Files that differ in any way are still left alone.
+
 ## 1.0.0
 
 The project is now **Lean D2R Extractor**, rewritten as a configuration-driven tool. Versioning starts over here. Nothing from the original project (settings, manifests, extracted folders) is read.

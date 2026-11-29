@@ -39,6 +39,15 @@ public sealed class AppConfig
     public bool ReadOnlyStore { get; set; }
 
     /// <summary>
+    /// Replace a file in a destination that does not match the store's (an edited file, or a link to
+    /// somewhere else) with a link. Off by default: such a file is normally a mod's, and is left alone.
+    /// </summary>
+    public bool OverwriteMismatching { get; set; }
+
+    /// <summary>How much goes in the log: errors only, or also what the run did.</summary>
+    public LogLevel LogLevel { get; set; } = LogLevel.Error;
+
+    /// <summary>
     /// Files that describe one particular install's build, and so cannot be shared between installs
     /// (Steam and Battle.net ship different <c>dataversionbuild.txt</c>, and the game warns when it
     /// does not match). They are kept out of the store and never linked; instead each destination
@@ -106,6 +115,8 @@ public sealed class AppConfig
                 case "destination": sawDestination = true; if (value.Length > 0) destinations.Add(value); break;
                 case "verifycontents": config.VerifyContents = ParseBool(key, value, i + 1); break;
                 case "readonlystore": config.ReadOnlyStore = ParseBool(key, value, i + 1); break;
+                case "overwritemismatchingfiles": config.OverwriteMismatching = ParseBool(key, value, i + 1); break;
+                case "loglevel": config.LogLevel = ParseLogLevel(key, value, i + 1); break;
                 case "installspecific": sawInstallSpecific = true; if (value.Length > 0) installSpecific.Add(value); break;
                 default: throw new FormatException($"line {i + 1}: unknown setting \"{key}\".");
             }
@@ -119,6 +130,13 @@ public sealed class AppConfig
     /// <summary>"Verify contents", "verify-contents" and "verifyContents" are the same key.</summary>
     private static string NormalizeKey(string key) =>
         new string([.. key.Where(c => c is not (' ' or '-' or '_' or '	'))]).ToLowerInvariant();
+
+    private static LogLevel ParseLogLevel(string key, string value, int line) => value.ToLowerInvariant() switch
+    {
+        "error" or "" => LogLevel.Error,
+        "info" => LogLevel.Info,
+        _ => throw new FormatException($"line {line}: \"{key}\" must be error or info, got \"{value}\"."),
+    };
 
     private static bool ParseBool(string key, string value, int line) => value.ToLowerInvariant() switch
     {

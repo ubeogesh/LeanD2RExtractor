@@ -32,7 +32,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            LoggingService.Write($"FAILED: {ex}");
+            LoggingService.Error(ex.ToString());
             Dialogs.Error($"{ex.Message}\n\nDetails are in:\n{LoggingService.LogPath}");
             return 1;
         }
@@ -66,6 +66,9 @@ internal static class Program
             return 1;
         }
 
+        LoggingService.Level = config.LogLevel;
+        LoggingService.Write($"Run started {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+
         if (config.Validate() is { } problem)
         {
             Dialogs.Error($"{AppConfig.FileName}: {problem}\n\n{configPath}");
@@ -85,7 +88,11 @@ internal static class Program
 
         // Destinations are resolved the same way as the store: relative to this folder, so "." is the
         // game folder the exe sits in.
-        string[] destinations = [.. config.Destinations.Select(d => Path.GetFullPath(d, exeDir)).Distinct(StringComparer.OrdinalIgnoreCase)];
+        // Each is remembered as written in the settings, which is how messages should name it.
+        var written = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string d in config.Destinations)
+            written.TryAdd(Path.GetFullPath(d, exeDir), d);
+        string[] destinations = [.. written.Keys];
 
         if (LinkSync.ValidateLayout(storeRoot, destinations) is { } layout)
         {
@@ -119,7 +126,7 @@ internal static class Program
             (progress, ct) =>
             {
                 SyncResult synced = sync.Run(source, store, language, config.VerifyContents, config.ReadOnlyStore, progress, LoggingService.Write, ct, installSpecific);
-                LinkResult linked = LinkSync.Run(store, language, destinations, progress, LoggingService.Write, ct);
+                LinkResult linked = LinkSync.Run(store, language, destinations, progress, LoggingService.Write, ct, config.OverwriteMismatching);
 
                 // After linking, which removes any link left from when these files were in the store.
                 InstallSpecificResult ownFiles = InstallSpecificFiles.Run(
@@ -129,11 +136,11 @@ internal static class Program
                 return (synced, linked, ownFiles);
             });
 
-        Dialogs.Info(Summarise(result, links, own));
+        Dialogs.Info(Summarise(result, links, own, written));
         return 0;
     }
 
-    private static string Summarise(SyncResult r, LinkResult l, InstallSpecificResult own)
+    private static string Summarise(SyncResult r, LinkResult l, InstallSpecificResult own, IReadOnlyDictionary<string, string> written)
     {
         string text = r.FilesWritten == 0 && r.FilesRemoved == 0
             ? $"The stored game files are up to date ({r.FilesUnchanged:N0} files checked)."
@@ -144,17 +151,21 @@ internal static class Program
             ? $"\n\nLinks are up to date ({l.Unchanged:N0})."
             : $"\n\nLinks: {l.Created:N0} created, {l.Repointed:N0} repointed, {l.Removed:N0} removed, {l.Unchanged:N0} unchanged.";
 
+        if (l.Reclaimed > 0)
+            text += $"\n{l.Reclaimed:N0} vanilla file(s) replaced with links.";
+
+        if (l.Overwritten > 0)
+            text += $"\n{l.Overwritten:N0} mismatching file(s) overwritten with links.";
+
         if (l.Overridden > 0)
-            text += $"\n{l.Overridden:N0} file(s) in the destinations were left alone because they are not links to the store " +
-                    "(mods, or files from an earlier extraction). Delete one and run again to get its link back.";
+            text += $"\n{l.Overridden:N0} mismatching file(s) untouched.";
 
         if (own.Written > 0)
             text += $"\n\n{own.Written:N0} install-specific file(s) written from the install's own archive.";
 
-        if (own.Missing.Count > 0)
-            text += "\n\nThese places are not game installs, so they did not get the install-specific files the game " +
-                    "needs (it warns about a version mismatch without them). Copy each one in from its install yourself:\n" +
-                    string.Join("\n", own.Missing.Select(m => $"  {Path.Combine(m.Destination, m.RelPath)}"));
+        foreach (var place in own.Missing.GroupBy(m => m.Destination, StringComparer.OrdinalIgnoreCase))
+            text += $"\n\nNot a game installation:\n{written.GetValueOrDefault(place.Key, place.Key)}\nMake sure it has these installation-specific files:\n" +
+                    string.Join("\n", place.Select(m => m.RelPath));
 
         return text;
     }

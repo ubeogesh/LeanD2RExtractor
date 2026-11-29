@@ -437,7 +437,7 @@ public sealed class Synchronizer
             if (File.Exists(path))
             {
                 try { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); removed++; }
-                catch (Exception ex) { log?.Invoke($"  WARN: could not remove '{rel}': {ex.Message}"); }
+                catch (Exception ex) { LoggingService.Error($"could not remove '{rel}': {ex.Message}"); }
             }
 
             if (tick.ElapsedMilliseconds >= 250)
@@ -471,7 +471,7 @@ public sealed class Synchronizer
         if (Directory.GetFileSystemEntries(path).Length == 0)
         {
             try { Directory.Delete(path); }
-            catch (Exception ex) { log?.Invoke($"  WARN: could not remove directory '{path}': {ex.Message}"); }
+            catch (Exception ex) { LoggingService.Error($"could not remove directory '{path}': {ex.Message}"); }
         }
     }
 

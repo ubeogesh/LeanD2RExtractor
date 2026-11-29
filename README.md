@@ -43,7 +43,9 @@ before it spends any time unpacking.
 Links are made per file, never per folder, so a mod can replace one file without
 touching the rest. The sync only ever deletes or replaces a link that points into the
 store: a real file, or a link to anywhere else, is treated as a mod's and left alone.
-To get a file's link back, delete the file and run again.
+The one exception is a real file whose content is identical to the stored original, such
+as what a mod tool writes back when you uninstall a mod: the next run turns it back into a
+link.
 
 ## Settings
 
@@ -56,6 +58,8 @@ exe's folder.
 | `Language` | empty | A locale to unpack too, e.g. `itIT`. It sits in its own layer, so changing it repoints links without re-extracting. |
 | `Destination` | `.` | Folder that receives links; `.` is the game folder. Repeat the line to add a mod folder and give it a full set too. |
 | `Verify contents` | `false` | Checksum every stored file each run. Slow (reads the whole store), but catches damage that does not change a file's size. |
+| `Overwrite mismatching files` | `false` | Replace files in a destination that do not match the stored original (edited files, links to elsewhere) with links. Off: they are left alone as a mod's. |
+| `Log level` | `error` | `error` keeps only errors in `LeanD2RExtractor.log`; `info` also records what the run did, including the list of mismatching files in each destination. |
 | `Read only store` | `false` | Mark stored files read-only so a mod tool cannot write through a link into the store. Off while tools like D2RMM's direct mode need to overwrite in place. |
 
 Known languages: `deDE enUS esES esMX frFR itIT jaJP koKR plPL ptBR ruRU zhCN zhTW`.
