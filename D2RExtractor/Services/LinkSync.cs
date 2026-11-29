@@ -72,7 +72,17 @@ public static class LinkSync
     /// <summary>Null when the store and destinations can coexist; otherwise what is wrong.</summary>
     public static string? ValidateLayout(string storeRoot, IEnumerable<string> destinations)
     {
-        foreach (string dest in destinations)
+        string[] all = [.. destinations];
+
+        // Two destinations that manage the same files would undo each other's links, and could not
+        // be linked side by side. A mod folder beside a game's data\ folder is fine.
+        for (int i = 0; i < all.Length; i++)
+            for (int j = i + 1; j < all.Length; j++)
+                if (ManagedFoldersOverlap(all[i], all[j]))
+                    return $"The destinations \"{all[i]}\" and \"{all[j]}\" overlap: their data folders are the " +
+                           "same, or one is inside the other. Remove one of them.";
+
+        foreach (string dest in all)
         {
             if (SamePath(dest, storeRoot) || IsUnder(dest, storeRoot))
                 return $"The destination \"{dest}\" is inside the store. Links cannot be made into the folder they point at.";
@@ -91,27 +101,75 @@ public static class LinkSync
         IProgress<SyncProgress>? progress,
         Action<string>? log,
         CancellationToken ct,
-        bool overwriteMismatching = false)
+        bool overwriteMismatching = false,
+        int threads = 1)
     {
         Dictionary<string, string> desired = BuildDesired(store, language);
         log?.Invoke($"Linking {desired.Count:N0} files into {destinations.Count} destination(s).");
 
-        var total = new LinkResult(0, 0, 0, 0, 0);
-        int done = 0, grand = desired.Count * destinations.Count;
+        // Destinations never overlap (ValidateLayout refuses that), so each is its own unit of work
+        // and any of them can run beside another.
+        int workers = Math.Clamp(threads, 1, Math.Max(1, destinations.Count));
+        List<List<string>> units = workers > 1
+            ? [.. destinations.Select(d => new List<string> { d })]
+            : [[.. destinations]];   // one thread: everything in the order given, one running total
 
-        foreach (string dest in destinations)
+        if (workers > 1)
+            log?.Invoke($"Using {workers} threads for {units.Count} destination(s).");
+
+        // Several threads each know only their own progress. Showing the slowest one's is the honest
+        // reading of "how far along is the whole job", and it never jumps between destinations.
+        var slowest = new SlowestProgress(workers > 1 ? progress : null, units.Count);
+
+        // One thread keeps the log in the order things happen; several would interleave it, so
+        // each destination's lines are gathered and written together when it is finished.
+        var results = new LinkResult[units.Count];
+
+        void DoUnit(int index)
         {
-            ct.ThrowIfCancellationRequested();
-            log?.Invoke($"Destination: {dest}");
+            var lines = new List<string>();
+            Action<string>? unitLog = log is null ? null : workers > 1 ? lines.Add : log;
+            var sum = new LinkResult(0, 0, 0, 0, 0);
+            IProgress<SyncProgress>? unitProgress = workers > 1 ? slowest.For(index) : progress;
+            int unitTotal = desired.Count * units[index].Count;
+            int offset = 0;
 
-            var one = SyncDestination(store.Root, dest, desired, overwriteMismatching, grand, ref done, progress, log, ct);
-            log?.Invoke($"  {one.Created:N0} created, {one.Repointed:N0} repointed, {one.Removed:N0} removed, " +
-                        $"{one.Unchanged:N0} unchanged, {one.Reclaimed:N0} vanilla replaced, " +
-                        $"{one.Overwritten:N0} mismatching overwritten, {one.Overridden:N0} mismatching untouched.");
-            total += one;
+            try
+            {
+                foreach (string dest in units[index])
+                {
+                    ct.ThrowIfCancellationRequested();
+                    unitLog?.Invoke($"Destination: {dest}");
+
+                    var one = SyncDestination(store.Root, dest, desired, overwriteMismatching, offset, unitTotal, unitProgress, unitLog, ct);
+                    offset += desired.Count;
+                    unitLog?.Invoke($"  {one.Created:N0} created, {one.Repointed:N0} repointed, {one.Removed:N0} removed, " +
+                                    $"{one.Unchanged:N0} unchanged, {one.Reclaimed:N0} vanilla replaced, " +
+                                    $"{one.Overwritten:N0} mismatching overwritten, {one.Overridden:N0} mismatching untouched.");
+                    sum += one;
+                }
+            }
+            finally
+            {
+                if (workers > 1 && log is not null)
+                    foreach (string line in lines) log(line);
+            }
+
+            results[index] = sum;
         }
 
-        return total;
+        if (workers == 1)
+        {
+            for (int i = 0; i < units.Count; i++) DoUnit(i);
+        }
+        else
+        {
+            Parallel.For(0, units.Count,
+                new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct },
+                DoUnit);
+        }
+
+        return results.Aggregate(new LinkResult(0, 0, 0, 0, 0), (a, b) => a + b);
     }
 
     /// <summary>
@@ -134,6 +192,51 @@ public static class LinkSync
         return desired;
     }
 
+    /// <summary>
+    /// Merges the progress of units running side by side into one report: the slowest unit's. A unit
+    /// that has not reported yet holds the report back rather than letting the bar run ahead of it.
+    /// </summary>
+    private sealed class SlowestProgress(IProgress<SyncProgress>? target, int units)
+    {
+        private readonly SyncProgress?[] _latest = new SyncProgress?[units];
+        private readonly object _gate = new();
+
+        public IProgress<SyncProgress>? For(int unit) => target is null ? null : new Slot(this, unit);
+
+        private void Report(int unit, SyncProgress value)
+        {
+            lock (_gate)
+            {
+                _latest[unit] = value;
+
+                SyncProgress? slowest = null;
+                foreach (SyncProgress? p in _latest)
+                {
+                    if (p is null) return;
+                    if (slowest is null || Rank(p) < Rank(slowest)) slowest = p;
+                }
+
+                target!.Report(slowest!);
+            }
+        }
+
+        /// <summary>Scanning a destination comes before linking it; within a phase, the smaller fraction is behind.</summary>
+        private static double Rank(SyncProgress p) =>
+            (p.Phase == SyncPhase.Linking ? 1.0 : 0.0) + (p.TotalFiles == 0 ? 1.0 : Math.Min(1.0, p.FilesProcessed / (double)p.TotalFiles)) * 0.999;
+
+        private sealed class Slot(SlowestProgress owner, int unit) : IProgress<SyncProgress>
+        {
+            public void Report(SyncProgress value) => owner.Report(unit, value);
+        }
+    }
+
+    /// <summary>Whether the <c>data</c> folders of two destinations are the same or one is inside the other.</summary>
+    private static bool ManagedFoldersOverlap(string a, string b)
+    {
+        string da = Path.Combine(a, "data"), db = Path.Combine(b, "data");
+        return SamePath(da, db) || IsUnder(da, db) || IsUnder(db, da);
+    }
+
     private readonly record struct Existing(string? LinkTarget);
 
     private static LinkResult SyncDestination(
@@ -141,14 +244,15 @@ public static class LinkSync
         string dest,
         Dictionary<string, string> desired,
         bool overwriteMismatching,
+        int offset,
         int grandTotal,
-        ref int done,
         IProgress<SyncProgress>? progress,
         Action<string>? log,
         CancellationToken ct)
     {
         Dictionary<string, Existing> existing = Scan(dest, desired.Count, progress, ct);
 
+        int handled = 0;
         int created = 0, repointed = 0, removed = 0, unchanged = 0, overridden = 0, reclaimed = 0, overwritten = 0;
         List<string> overwrittenFiles = [], untouchedFiles = [];
         var tick = Stopwatch.StartNew();
@@ -194,10 +298,10 @@ public static class LinkSync
                 repointed++;
             }
 
-            done++;
+            handled++;
             if (tick.ElapsedMilliseconds >= 250)
             {
-                progress?.Report(new SyncProgress(SyncPhase.Linking, done, grandTotal, CurrentFile: rel));
+                progress?.Report(new SyncProgress(SyncPhase.Linking, offset + handled, grandTotal, CurrentFile: rel));
                 tick.Restart();
             }
         }
@@ -221,7 +325,7 @@ public static class LinkSync
         LogFiles(log, $"Mismatching files overwritten with links in {dest}", overwrittenFiles);
         LogFiles(log, $"Mismatching files left untouched in {dest}", untouchedFiles);
 
-        progress?.Report(new SyncProgress(SyncPhase.Linking, done, grandTotal));
+        progress?.Report(new SyncProgress(SyncPhase.Linking, offset + handled, grandTotal));
         return new LinkResult(created, repointed, removed, unchanged, overridden, reclaimed, overwritten);
     }
 

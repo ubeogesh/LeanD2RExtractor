@@ -54,6 +54,42 @@ public sealed class LinkSyncTests : IDisposable
     private string DestFile(string rel) => Path.Combine(_dest, rel);
 
     [Fact]
+    public void DestinationsThatManageTheSameFilesAreRefused()
+    {
+        string store = Path.Combine(_root, "elsewhere-store");
+        string a = Path.Combine(_root, "a"), b = Path.Combine(_root, "b"), inA = Path.Combine(a, "mods");
+
+        LinkSync.ValidateLayout(store, [a, b]).ShouldBeNull();
+        // A mod folder beside a game's data\ folder is fine...
+        LinkSync.ValidateLayout(store, [a, b, inA]).ShouldBeNull();
+        LinkSync.ValidateLayout(store, [Path.Combine(_root, "D2R"), Path.Combine(_root, "D2RMods")]).ShouldBeNull();
+        // ...but the same folder twice, or one inside the other's managed folders, is not.
+        LinkSync.ValidateLayout(store, [a, a]).ShouldNotBeNull();
+        LinkSync.ValidateLayout(store, [a, Path.Combine(a, @"data\global")]).ShouldNotBeNull();
+        LinkSync.ValidateLayout(store, [Path.Combine(a, @"data\global\sub"), a]).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void SeveralThreadsGiveTheSameResultAsOne()
+    {
+        RequireLinks();
+        Put(@"base\data\global\a.txt", "a");
+        Put(@"base\data\hd\b.txt", "b");
+        Record(@"base\data\global\a.txt", @"base\data\hd\b.txt");
+
+        string[] dests = [.. Enumerable.Range(0, 4).Select(i => Path.Combine(_root, $"d{i}"))];
+        foreach (string d in dests) Directory.CreateDirectory(d);
+
+        LinkResult result = LinkSync.Run(_store, null, dests, null, null, CancellationToken.None, threads: 4);
+
+        result.Created.ShouldBe(8);
+        foreach (string d in dests)
+            File.ReadAllText(Path.Combine(d, @"data\hd\b.txt")).ShouldBe("b");
+
+        LinkSync.Run(_store, null, dests, null, null, CancellationToken.None, threads: 4).Changed.ShouldBe(0);
+    }
+
+    [Fact]
     public void ABaseFileBecomesALinkThatReadsAsTheStoreFile()
     {
         RequireLinks();

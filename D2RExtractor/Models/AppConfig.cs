@@ -44,6 +44,12 @@ public sealed class AppConfig
     /// </summary>
     public bool OverwriteMismatching { get; set; }
 
+    /// <summary>
+    /// How many destinations are linked at the same time. 1 is one after another. Destinations never
+    /// overlap: <see cref="Services.LinkSync.ValidateLayout"/> refuses that.
+    /// </summary>
+    public int LinkSyncThreads { get; set; } = 1;
+
     /// <summary>How much goes in the log: errors only, or also what the run did.</summary>
     public LogLevel LogLevel { get; set; } = LogLevel.Error;
 
@@ -116,6 +122,7 @@ public sealed class AppConfig
                 case "verifycontents": config.VerifyContents = ParseBool(key, value, i + 1); break;
                 case "readonlystore": config.ReadOnlyStore = ParseBool(key, value, i + 1); break;
                 case "overwritemismatchingfiles": config.OverwriteMismatching = ParseBool(key, value, i + 1); break;
+                case "linksyncthreads": config.LinkSyncThreads = ParseInt(key, value, i + 1); break;
                 case "loglevel": config.LogLevel = ParseLogLevel(key, value, i + 1); break;
                 case "installspecific": sawInstallSpecific = true; if (value.Length > 0) installSpecific.Add(value); break;
                 default: throw new FormatException($"line {i + 1}: unknown setting \"{key}\".");
@@ -138,6 +145,11 @@ public sealed class AppConfig
         _ => throw new FormatException($"line {line}: \"{key}\" must be error or info, got \"{value}\"."),
     };
 
+    private static int ParseInt(string key, string value, int line) =>
+        value.Length == 0 ? 1
+        : int.TryParse(value, out int n) ? n
+        : throw new FormatException($"line {line}: \"{key}\" must be a whole number, got \"{value}\".");
+
     private static bool ParseBool(string key, string value, int line) => value.ToLowerInvariant() switch
     {
         "true" or "yes" or "on" or "1" => true,
@@ -157,6 +169,9 @@ public sealed class AppConfig
 
         if (Destinations.Any(string.IsNullOrWhiteSpace))
             return "Destination must not be empty.";
+
+        if (LinkSyncThreads is < 1 or > 64)
+            return $"Link sync threads must be between 1 and 64; got {LinkSyncThreads}.";
 
         foreach (string p in NormalizedInstallSpecific)
         {

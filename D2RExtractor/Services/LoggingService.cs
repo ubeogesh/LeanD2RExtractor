@@ -33,9 +33,14 @@ public static class LoggingService
     /// <summary>Something went wrong. Always kept.</summary>
     public static void Error(string message) => Append("ERROR: " + message);
 
+    private static readonly object Gate = new();
+
     private static void Append(string message)
     {
-        try { File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss}] {message}\n"); }
-        catch { }
+        lock (Gate)
+        {
+            try { File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss}] {message}\n"); }
+            catch { }
+        }
     }
 }

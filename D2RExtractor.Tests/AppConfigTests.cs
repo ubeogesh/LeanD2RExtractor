@@ -21,6 +21,17 @@ public sealed class AppConfigTests
         config.ReadOnlyStore.ShouldBeFalse();
         config.OverwriteMismatching.ShouldBeFalse();
         config.LogLevel.ShouldBe(LogLevel.Error);
+        config.LinkSyncThreads.ShouldBe(1);
+    }
+
+    [Fact]
+    public void LinkSyncThreadsIsReadAndRangeChecked()
+    {
+        Parse("Link sync threads = 4").LinkSyncThreads.ShouldBe(4);
+        Parse("Link sync threads =").LinkSyncThreads.ShouldBe(1);
+        Parse("Link sync threads = 0").Validate().ShouldNotBeNull();
+        Parse("Link sync threads = 65").Validate().ShouldNotBeNull();
+        Should.Throw<FormatException>(() => Parse("Link sync threads = many"));
     }
 
     [Fact]

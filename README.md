@@ -59,6 +59,7 @@ exe's folder.
 | `Destination` | `.` | Folder that receives links; `.` is the game folder. Repeat the line to add a mod folder and give it a full set too. |
 | `Verify contents` | `false` | Checksum every stored file each run. Slow (reads the whole store), but catches damage that does not change a file's size. |
 | `Overwrite mismatching files` | `false` | Replace files in a destination that do not match the stored original (edited files, links to elsewhere) with links. Off: they are left alone as a mod's. |
+| `Link sync threads` | `1` | How many destinations are linked at once (1–64). Helps with several destinations, most of all on different drives. Destinations that overlap (the same folder, or whose `data` folders are the same or inside each other) are refused. |
 | `Log level` | `error` | `error` keeps only errors in `LeanD2RExtractor.log`; `info` also records what the run did, including the list of mismatching files in each destination. |
 | `Read only store` | `false` | Mark stored files read-only so a mod tool cannot write through a link into the store. Off while tools like D2RMM's direct mode need to overwrite in place. |
 

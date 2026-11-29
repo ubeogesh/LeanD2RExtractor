@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New `Link sync threads` setting (`1` by default): links several destinations at the same time.
 - New `Log level` setting (`error` by default, or `info`). The log now holds only errors unless asked for more; at `info` it also lists the mismatching files of each destination.
 - New `Overwrite mismatching files` setting (off by default): replaces files that do not match the stored original with links.
 - A real file in a destination that is byte-identical to the stored original is turned back into a link. This stops files leaking out of the store when a mod tool restores originals as plain files on uninstall. Files that differ in any way are still left alone.

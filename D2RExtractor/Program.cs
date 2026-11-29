@@ -126,7 +126,7 @@ internal static class Program
             (progress, ct) =>
             {
                 SyncResult synced = sync.Run(source, store, language, config.VerifyContents, config.ReadOnlyStore, progress, LoggingService.Write, ct, installSpecific);
-                LinkResult linked = LinkSync.Run(store, language, destinations, progress, LoggingService.Write, ct, config.OverwriteMismatching);
+                LinkResult linked = LinkSync.Run(store, language, destinations, progress, LoggingService.Write, ct, config.OverwriteMismatching, config.LinkSyncThreads);
 
                 // After linking, which removes any link left from when these files were in the store.
                 InstallSpecificResult ownFiles = InstallSpecificFiles.Run(
