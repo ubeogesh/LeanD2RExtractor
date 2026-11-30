@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - New `Link sync threads` setting (`1` by default): links several destinations at the same time.
 - New `Log level` setting (`error` by default, or `info`). The log now holds only errors unless asked for more; at `info` it also lists the mismatching files of each destination.
